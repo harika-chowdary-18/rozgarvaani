@@ -1,0 +1,12 @@
+{
+    "name": "rozgarvaani",
+    "version": "1.0.0",
+    "description": "Voice-first career and mock/HR interview co-pilot for engineering graduates in India",
+    "main": "src/server.js",
+    "scripts": {
+      "start": "node src/server.js"
+    },
+    "dependencies": {
+      "express": "^4.21.1"
+    }
+  }

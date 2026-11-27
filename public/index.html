@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RozgarVaani — Voice-First Interview Co-Pilot</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 820px;
+      margin: 40px auto;
+      padding: 0 20px;
+      background: #f6f8fb;
+      color: #16202a;
+      line-height: 1.5;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #dce3ec;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    }
+    .banner {
+      background: #eef6ff;
+      border: 1px solid #b8d8ff;
+      color: #0b4a8b;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-weight: 500;
+    }
+    .modes button, .actions button {
+      margin-right: 8px;
+      margin-bottom: 8px;
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .modes button.active {
+      background: #0f62fe;
+      color: #ffffff;
+      border-color: #0f62fe;
+    }
+    button.primary {
+      background: #0f62fe;
+      color: #ffffff;
+      border-color: #0f62fe;
+    }
+    textarea, select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      font-size: 15px;
+      margin-top: 8px;
+    }
+    .hidden { display: none; }
+    .pill {
+      display: inline-block;
+      background: #f1f5f9;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-right: 8px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .notice {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      padding: 12px;
+      border-radius: 8px;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <h1>RozgarVaani</h1>
+  <p>Voice-first mock, HR, and career readiness co-pilot for engineering graduates.</p>
+
+  <div id="modeBanner" class="banner">Checking server status...</div>
+
+  <div class="card">
+    <div class="modes">
+      <button id="btn-hr" class="active" onclick="selectMode('hr')">HR Round</button>
+      <button id="btn-technical" onclick="selectMode('technical')">Mock Technical</button>
+      <button id="btn-career" onclick="selectMode('career')">Role &amp; Gap Check</button>
+    </div>
+
+    <label for="langSelect"><strong>Feedback Style:</strong></label>
+    <select id="langSelect" style="max-width: 240px;">
+      <option value="english">English</option>
+      <option value="hinglish">Hinglish</option>
+    </select>
+
+    <h3 id="questionText">Loading question...</h3>
+
+    <label for="answerInput"><strong>Your Spoken / Typed Answer:</strong></label>
+    <textarea id="answerInput" rows="4" placeholder="Speak or type your answer here..."></textarea>
+
+    <div class="actions" style="margin-top: 12px;">
+      <button onclick="startVoice()">Tap to Speak Answer</button>
+      <button onclick="fillDemoAnswer()">Simulate Spoken Answer (Demo)</button>
+      <button class="primary" onclick="submitAnswer()">Get Spoken Feedback</button>
+    </div>
+
+    <div id="ambiguityBox" class="notice hidden"></div>
+  </div>
+
+  <div id="feedbackCard" class="card hidden">
+    <h2>Coach Feedback</h2>
+    <div id="scoresRow" style="margin-bottom: 12px;"></div>
+    <p><strong>Spoken Summary:</strong> <span id="spokenFeedbackText"></span></p>
+    <div id="tipsList"></div>
+    <p style="margin-top: 12px;"><strong>Stronger Sample Answer:</strong> <span id="strongerAnswerText"></span></p>
+    <div id="roleMatchesBox" style="margin-top: 12px;"></div>
+  </div>
+
+  <script>
+    let currentMode = "hr";
+    let questionIndex = 0;
+    let questions = [];
+
+    const DEMO_ANSWERS = {
+      hr: "I worked on a campus placement tracker with 120 students, though um I had a sequel query issue and doctor review delayed deployment.",
+      technical: "In our Node API, I used an index so response time dropped by 40% across 500 requests, instead of scanning every row.",
+      career: "I built full-stack web projects and SQL dashboards for 60 users, and I want to target backend and analyst roles."
+    };
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        document.getElementById("modeBanner").textContent = data.modeMessage;
+      } catch (e) {
+        document.getElementById("modeBanner").textContent = "Unable to reach /api/health";
+      }
+    }
+
+    async function selectMode(mode) {
+      currentMode = mode;
+      questionIndex = 0;
+      ["hr", "technical", "career"].forEach((m) => {
+        document.getElementById("btn-" + m).classList.toggle("active", m === mode);
+      });
+      const res = await fetch("/api/questions/" + mode);
+      const data = await res.json();
+      questions = Array.isArray(data.questions) && data.questions.length
+        ? data.questions
+        : [{ question: "Tell me about a project you built and what challenge you solved." }];
+      renderQuestion();
+    }
+
+    function renderQuestion() {
+      const q = questions[questionIndex % questions.length];
+      const text = typeof q === "string" ? q : (q.question || q.prompt || "Tell me about your strengths.");
+      document.getElementById("questionText").textContent = text;
+    }
+
+    function fillDemoAnswer() {
+      document.getElementById("answerInput").value = DEMO_ANSWERS[currentMode] || DEMO_ANSWERS.hr;
+    }
+
+    function startVoice() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        fillDemoAnswer();
+        alert("Browser speech recognition isn't available here—filled a sample spoken answer so you can test the flow.");
+        return;
+      }
+      const rec = new SpeechRecognition();
+      rec.lang = "en-IN";
+      rec.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        document.getElementById("answerInput").value = transcript;
+      };
+      rec.start();
+    }
+
+    async function submitAnswer() {
+      const transcript = document.getElementById("answerInput").value.trim();
+      const language = document.getElementById("langSelect").value;
+      const question = document.getElementById("questionText").textContent;
+
+      if (!transcript) {
+        alert("Please speak or type an answer first.");
+        return;
+      }
+
+      const res = await fetch("/api/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: currentMode, questionIndex, question, transcript, language })
+      });
+      const data = await res.json();
+      if (data.error) {
+        alert(data.error);
+        return;
+      }
+
+      const ambBox = document.getElementById("ambiguityBox");
+      if (data.ambiguity) {
+        ambBox.classList.remove("hidden");
+        ambBox.innerHTML = `Heard "<strong>${data.ambiguity.heard}</strong>" — did you mean "<strong>${data.ambiguity.intended}</strong>"? ` +
+          `<button onclick="applyCorrection('${data.ambiguity.heard}', '${data.ambiguity.intended}')">Fix &amp; Re-evaluate</button>`;
+      } else {
+        ambBox.classList.add("hidden");
+      }
+
+      document.getElementById("feedbackCard").classList.remove("hidden");
+      document.getElementById("scoresRow").innerHTML =
+        `<span class="pill">Clarity: ${data.scores.clarity}</span>` +
+        `<span class="pill">Structure: ${data.scores.structure}</span>` +
+        `<span class="pill">Confidence: ${data.scores.confidence}</span>`;
+      document.getElementById("spokenFeedbackText").textContent = data.spokenFeedback;
+      document.getElementById("tipsList").innerHTML =
+        "<strong>Actionable Tips:</strong><ul>" +
+        (data.tips || []).map((t) => `<li>${t}</li>`).join("") +
+        "</ul>";
+      document.getElementById("strongerAnswerText").textContent = data.strongerAnswer;
+
+      const roleBox = document.getElementById("roleMatchesBox");
+      if (Array.isArray(data.roleMatches) && data.roleMatches.length) {
+        roleBox.innerHTML = "<strong>Role Fit &amp; Skill Gaps:</strong><ul>" +
+          data.roleMatches.map((r) => `<li><strong>${r.role}</strong> (${r.fit}) — ${r.gap}</li>`).join("") +
+          "</ul>";
+      } else {
+        roleBox.innerHTML = "";
+      }
+
+      if ("speechSynthesis" in window && data.spokenFeedback) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(data.spokenFeedback);
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    function applyCorrection(heard, intended) {
+      const box = document.getElementById("answerInput");
+      box.value = box.value.replace(new RegExp(heard, "gi"), intended);
+      submitAnswer();
+    }
+
+    loadHealth();
+    selectMode("hr");
+  </script>
+</body>
+</html>
